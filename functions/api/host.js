@@ -1,9 +1,9 @@
-// Host mode: show another Twitch channel in the embed while you're offline.
+// Host mode: show another Twitch or Kick channel in the embed while you're offline.
 //
-//   GET  /api/host   -> { "channel": string | null, "enabled": boolean }   (public)
-//   POST /api/host   -> set channel and/or enabled                         (needs token)
+//   GET  /api/host   -> { "platform": "twitch"|"kick", "channel": string|null, "enabled": boolean }  (public)
+//   POST /api/host   -> set platform, channel and/or enabled                                         (needs token)
 //        Authorization: Bearer <ADMIN_TOKEN>
-//        Body (JSON): { "channel": "somestreamer", "enabled": true }
+//        Body (JSON): { "platform": "kick", "channel": "somestreamer", "enabled": true }
 //
 // Needs: KV binding HOST_KV, secret ADMIN_TOKEN.
 
@@ -25,9 +25,18 @@ function authorized(request, env) {
   return diff === 0;
 }
 
+const NAME_RULES = {
+  twitch: /^[a-z0-9_]{3,25}$/,
+  kick: /^[a-z0-9_-]{3,25}$/,
+};
+
 async function readState(env) {
   const h = await env.HOST_KV.get("host", "json");
-  return { channel: (h && h.channel) || null, enabled: !!(h && h.enabled) };
+  return {
+    platform: h && h.platform === "kick" ? "kick" : "twitch",
+    channel: (h && h.channel) || null,
+    enabled: !!(h && h.enabled),
+  };
 }
 
 export async function onRequestGet({ env }) {
@@ -48,12 +57,19 @@ export async function onRequestPost({ request, env }) {
 
   const state = await readState(env);
 
+  if (body.platform !== undefined) {
+    const platform = String(body.platform).trim().toLowerCase();
+    if (!NAME_RULES[platform]) return json({ error: 'platform must be "twitch" or "kick"' }, 400);
+    state.platform = platform;
+  }
   if (body.channel !== undefined) {
     const channel = String(body.channel).trim().replace(/^@/, "").toLowerCase();
-    if (!/^[a-z0-9_]{3,25}$/.test(channel)) {
-      return json({ error: "Invalid Twitch channel name" }, 400);
+    if (!NAME_RULES[state.platform].test(channel)) {
+      return json({ error: "Invalid channel name for " + state.platform }, 400);
     }
     state.channel = channel;
+  } else if (body.platform !== undefined && state.channel && !NAME_RULES[state.platform].test(state.channel)) {
+    return json({ error: "Saved channel isn't valid on " + state.platform + ", send a channel too" }, 400);
   }
   if (body.enabled !== undefined) {
     state.enabled = body.enabled === true;

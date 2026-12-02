@@ -1,5 +1,5 @@
-// GET /api/live -> { "live": boolean, "host": string | null }
-//   live: your channel is live on Twitch
+// GET /api/live -> { "live": "twitch" | null, "host": { "platform", "channel" } | null }
+//   live: "twitch" when your Twitch channel is live
 //   host: channel to show while you're offline (null when host mode is off)
 //
 // Environment variables: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET (Secret),
@@ -26,7 +26,8 @@ async function getToken(env) {
   return token;
 }
 
-async function isLive(env, channel) {
+async function isLive(env) {
+  const channel = env.TWITCH_CHANNEL || "jexetic";
   const t = await getToken(env);
   const res = await fetch(
     "https://api.twitch.tv/helix/streams?user_login=" + encodeURIComponent(channel),
@@ -39,11 +40,10 @@ async function isLive(env, channel) {
 }
 
 export async function onRequestGet({ env }) {
-  const channel = env.TWITCH_CHANNEL || "jexetic";
   let live = false;
   let healthy = true;
   try {
-    live = await isLive(env, channel);
+    live = await isLive(env);
   } catch (e) {
     healthy = false;
   }
@@ -52,11 +52,13 @@ export async function onRequestGet({ env }) {
   if (!live && env.HOST_KV) {
     try {
       const h = await env.HOST_KV.get("host", "json");
-      if (h && h.enabled && h.channel) host = h.channel;
+      if (h && h.enabled && h.channel) {
+        host = { platform: h.platform === "kick" ? "kick" : "twitch", channel: h.channel };
+      }
     } catch (e) {}
   }
 
-  return new Response(JSON.stringify({ live, host }), {
+  return new Response(JSON.stringify({ live: live ? "twitch" : null, host }), {
     headers: {
       "Content-Type": "application/json",
       "Cache-Control": healthy ? "public, max-age=30" : "no-store",

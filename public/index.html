@@ -98,14 +98,31 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
 </main>
 <script>
 (function () {
-  var CHANNEL = "jexetic";
+  // Kick doesn't officially support embedding chat. Set this to true to try
+  // Kick's popout chat page in the chat column (it may show blank if Kick blocks framing).
+  var KICK_CHAT = false;
+
+  var OWN = { twitch: "jexetic" };
+  var NAMES = { twitch: "Twitch", kick: "Kick" };
   var box = document.getElementById("live");
   var stage = document.getElementById("stage");
   var player = document.getElementById("player");
   var chat = document.getElementById("chat");
   var mode = document.getElementById("mode");
   var wide = window.matchMedia("(min-width: 900px)");
-  var current = null;
+  var cur = null;
+
+  function enc(x) { return encodeURIComponent(x); }
+  function parentQ() { return "&parent=" + enc(location.hostname); }
+  function pageUrl(p, ch) { return (p === "kick" ? "https://kick.com/" : "https://twitch.tv/") + enc(ch); }
+  function playerSrc(p, ch) {
+    if (p === "kick") return "https://player.kick.com/" + enc(ch) + "?autoplay=true&muted=true";
+    return "https://player.twitch.tv/?channel=" + enc(ch) + parentQ() + "&muted=true";
+  }
+  function chatSrc(p, ch) {
+    if (p === "kick") return KICK_CHAT ? "https://kick.com/popout/" + enc(ch) + "/chat" : null;
+    return "https://www.twitch.tv/embed/" + enc(ch) + "/chat?darkpopout" + parentQ();
+  }
 
   function frame(src, title) {
     var f = document.createElement("iframe");
@@ -113,30 +130,26 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
     f.title = title;
     return f;
   }
-  function parent() { return "&parent=" + encodeURIComponent(location.hostname); }
-
-  function renderChat() {
-    chat.innerHTML = "";
-    var show = !!current && wide.matches;
-    chat.hidden = !show;
-    stage.classList.toggle("has-chat", show);
-    if (show) {
-      chat.appendChild(frame("https://www.twitch.tv/embed/" + encodeURIComponent(current) + "/chat?darkpopout" + parent(), current + " chat"));
-    }
-  }
-
-  function link(ch, text) {
+  function link(href, text) {
     var a = document.createElement("a");
-    a.href = "https://twitch.tv/" + encodeURIComponent(ch);
+    a.href = href;
     a.target = "_blank";
     a.rel = "noopener";
     a.textContent = text;
     return a;
   }
 
-  function setChannel(ch, hosting) {
-    var changed = ch !== current;
-    current = ch;
+  function renderChat() {
+    chat.innerHTML = "";
+    var src = cur && wide.matches ? chatSrc(cur.platform, cur.channel) : null;
+    chat.hidden = !src;
+    stage.classList.toggle("has-chat", !!src);
+    if (src) chat.appendChild(frame(src, cur.channel + " chat"));
+  }
+
+  function setTarget(platform, ch, hosting) {
+    var changed = !cur || cur.platform !== platform || cur.channel !== ch;
+    cur = ch ? { platform: platform, channel: ch } : null;
     mode.textContent = "";
     mode.hidden = true;
     mode.classList.remove("live");
@@ -148,19 +161,20 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
     }
     if (hosting) {
       mode.appendChild(document.createTextNode("Offline, hosting "));
-      mode.appendChild(link(ch, ch));
+      mode.appendChild(link(pageUrl(platform, ch), ch));
+      mode.appendChild(document.createTextNode(" on " + NAMES[platform]));
     } else {
       mode.classList.add("live");
       var label = document.createElement("span");
       label.className = "label";
       label.textContent = "Live now";
       mode.appendChild(label);
-      mode.appendChild(link(ch, "Watch on Twitch"));
+      mode.appendChild(link(pageUrl(platform, ch), "Watch on " + NAMES[platform]));
     }
     mode.hidden = false;
     if (changed) {
       player.innerHTML = "";
-      var f = frame("https://player.twitch.tv/?channel=" + encodeURIComponent(ch) + parent() + "&muted=true", ch + " on Twitch");
+      var f = frame(playerSrc(platform, ch), ch + " on " + NAMES[platform]);
       f.allowFullscreen = true;
       f.setAttribute("allow", "autoplay; fullscreen");
       player.appendChild(f);
@@ -174,9 +188,11 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
   fetch("/api/live", { cache: "no-store" })
     .then(function (r) { return r.json(); })
     .then(function (d) {
-      if (d.live) setChannel(CHANNEL, false);
-      else if (d.host) setChannel(d.host, true);
-      else setChannel(null, false);
+      var live = d.live === true ? "twitch" : d.live;
+      var host = typeof d.host === "string" ? { platform: "twitch", channel: d.host } : d.host;
+      if (live && OWN[live]) setTarget(live, OWN[live], false);
+      else if (host && host.channel) setTarget(host.platform === "kick" ? "kick" : "twitch", host.channel, true);
+      else setTarget(null, null, false);
     })
     .catch(function () {});
 })();
