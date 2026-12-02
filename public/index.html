@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Jexetic – Links</title>
+<title>Jexetic.com</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -37,10 +37,14 @@ main { width: 100%; max-width: 1120px; padding: 72px 20px 48px; text-align: cent
 }
 h1 { margin: 0 0 40px; font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; }
 .live { margin: 0 auto 32px; }
-.mode { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .85rem; }
+.mode { --dot: #f5a524; display: inline-flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .85rem; }
 .mode[hidden] { display: none; }
-.mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #f5a524; flex: none; }
+.mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); flex: none; }
 .mode a { color: var(--text); font-weight: 500; text-decoration: none; }
+.mode.live { --dot: #3ddc84; }
+.mode .label { color: var(--text); font-weight: 600; }
+.mode.live a { color: var(--muted); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.mode.live a:hover { color: var(--text); }
 .mode a:hover { text-decoration: underline; }
 .stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; text-align: left; }
 .stage.has-chat { grid-template-columns: minmax(0, 1fr) 340px; }
@@ -121,12 +125,21 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
     }
   }
 
+  function link(ch, text) {
+    var a = document.createElement("a");
+    a.href = "https://twitch.tv/" + encodeURIComponent(ch);
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = text;
+    return a;
+  }
+
   function setChannel(ch, hosting) {
-    if (ch === current && !!hosting === !mode.hidden) return;
     var changed = ch !== current;
     current = ch;
-    mode.hidden = true;
     mode.textContent = "";
+    mode.hidden = true;
+    mode.classList.remove("live");
     if (!ch) {
       box.hidden = true;
       player.innerHTML = "";
@@ -135,14 +148,16 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
     }
     if (hosting) {
       mode.appendChild(document.createTextNode("Offline, hosting "));
-      var a = document.createElement("a");
-      a.href = "https://twitch.tv/" + encodeURIComponent(ch);
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.textContent = ch;
-      mode.appendChild(a);
-      mode.hidden = false;
+      mode.appendChild(link(ch, ch));
+    } else {
+      mode.classList.add("live");
+      var label = document.createElement("span");
+      label.className = "label";
+      label.textContent = "Live now";
+      mode.appendChild(label);
+      mode.appendChild(link(ch, "Watch on Twitch"));
     }
+    mode.hidden = false;
     if (changed) {
       player.innerHTML = "";
       var f = frame("https://player.twitch.tv/?channel=" + encodeURIComponent(ch) + parent() + "&muted=true", ch + " on Twitch");
