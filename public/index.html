@@ -42,9 +42,10 @@ h1 { margin: 0 0 40px; font-size: 1.4rem; font-weight: 600; letter-spacing: -0.0
 .mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); flex: none; }
 .mode a { color: var(--text); font-weight: 500; text-decoration: none; }
 .mode.live { --dot: #3ddc84; }
+.mode.featured { --dot: #ff3344; }
 .mode .label { color: var(--text); font-weight: 600; }
-.mode.live a { color: var(--muted); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
-.mode.live a:hover { color: var(--text); }
+.mode.live a, .mode.featured a { color: var(--muted); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.mode.live a:hover, .mode.featured a:hover { color: var(--text); }
 .mode a:hover { text-decoration: underline; }
 .stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; text-align: left; }
 .stage.has-chat { grid-template-columns: minmax(0, 1fr) 340px; }
@@ -103,7 +104,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
   var KICK_CHAT = false;
 
   var OWN = { twitch: "jexetic" };
-  var NAMES = { twitch: "Twitch", kick: "Kick" };
+  var NAMES = { twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
   var box = document.getElementById("live");
   var stage = document.getElementById("stage");
   var player = document.getElementById("player");
@@ -114,12 +115,17 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
 
   function enc(x) { return encodeURIComponent(x); }
   function parentQ() { return "&parent=" + enc(location.hostname); }
-  function pageUrl(p, ch) { return (p === "kick" ? "https://kick.com/" : "https://twitch.tv/") + enc(ch); }
+  function pageUrl(p, ch) {
+    if (p === "youtube") return "https://www.youtube.com/watch?v=" + enc(ch);
+    return (p === "kick" ? "https://kick.com/" : "https://twitch.tv/") + enc(ch);
+  }
   function playerSrc(p, ch) {
+    if (p === "youtube") return "https://www.youtube.com/embed/" + enc(ch) + "?autoplay=1&mute=1&rel=0&playsinline=1";
     if (p === "kick") return "https://player.kick.com/" + enc(ch) + "?autoplay=true&muted=true";
     return "https://player.twitch.tv/?channel=" + enc(ch) + parentQ() + "&muted=true";
   }
   function chatSrc(p, ch) {
+    if (p === "youtube") return null;
     if (p === "kick") return KICK_CHAT ? "https://kick.com/popout/" + enc(ch) + "/chat" : null;
     return "https://www.twitch.tv/embed/" + enc(ch) + "/chat?darkpopout" + parentQ();
   }
@@ -152,14 +158,21 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
     cur = ch ? { platform: platform, channel: ch } : null;
     mode.textContent = "";
     mode.hidden = true;
-    mode.classList.remove("live");
+    mode.classList.remove("live", "featured");
     if (!ch) {
       box.hidden = true;
       player.innerHTML = "";
       renderChat();
       return;
     }
-    if (hosting) {
+    if (hosting && platform === "youtube") {
+      mode.classList.add("featured");
+      var fl = document.createElement("span");
+      fl.className = "label";
+      fl.textContent = "Featured Video";
+      mode.appendChild(fl);
+      mode.appendChild(link(pageUrl(platform, ch), "Watch on YouTube"));
+    } else if (hosting) {
       mode.appendChild(document.createTextNode("Offline, hosting "));
       mode.appendChild(link(pageUrl(platform, ch), ch));
       mode.appendChild(document.createTextNode(" on " + NAMES[platform]));
@@ -174,9 +187,9 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
     mode.hidden = false;
     if (changed) {
       player.innerHTML = "";
-      var f = frame(playerSrc(platform, ch), ch + " on " + NAMES[platform]);
+      var f = frame(playerSrc(platform, ch), platform === "youtube" ? "Featured video" : ch + " on " + NAMES[platform]);
       f.allowFullscreen = true;
-      f.setAttribute("allow", "autoplay; fullscreen");
+      f.setAttribute("allow", "autoplay; fullscreen; picture-in-picture; encrypted-media");
       player.appendChild(f);
       renderChat();
     }
@@ -191,7 +204,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
       var live = d.live === true ? "twitch" : d.live;
       var host = typeof d.host === "string" ? { platform: "twitch", channel: d.host } : d.host;
       if (live && OWN[live]) setTarget(live, OWN[live], false);
-      else if (host && host.channel) setTarget(host.platform === "kick" ? "kick" : "twitch", host.channel, true);
+      else if (host && host.channel) setTarget(NAMES[host.platform] ? host.platform : "twitch", host.channel, true);
       else setTarget(null, null, false);
     })
     .catch(function () {});

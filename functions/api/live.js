@@ -53,7 +53,7 @@ export async function onRequestGet({ env }) {
     try {
       const h = await env.HOST_KV.get("host", "json");
       if (h && h.enabled && h.channel) {
-        host = { platform: h.platform === "kick" ? "kick" : "twitch", channel: h.channel };
+        host = { platform: ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch", channel: h.channel };
       }
     } catch (e) {}
   }

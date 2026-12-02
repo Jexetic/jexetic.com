@@ -3,13 +3,13 @@
 //
 //   GET /api/chat-host?key=<CHAT_COMMAND_KEY>&q=<what the viewer typed after !host>
 //
-//   q = "somestreamer"            -> Twitch channel, host mode on
-//   q = "kick somestreamer"       -> Kick channel, host mode on
-//   q = "kick:somestreamer"       -> same
-//   q = "kick.com/somestreamer"   -> same (twitch.tv/... links work too)
-//   q = "off"                     -> host mode off (channel is remembered)
-//   q = "on"                      -> back on with the saved channel
-//   q = "" / "status"             -> report the current setting
+//   q = "somestreamer"                 -> Twitch channel, host mode on
+//   q = "kick somestreamer"            -> Kick channel (also "kick:name" or a kick.com link)
+//   q = "youtube dQw4w9WgXcQ"          -> YouTube video or stream as Featured Video
+//                                         (also "yt <id>", "youtube:<id>", or any youtube.com / youtu.be link)
+//   q = "off"                          -> host mode off (target is remembered)
+//   q = "on"                           -> back on with the saved target
+//   q = "" / "status"                  -> report the current setting
 //
 // Needs: KV binding HOST_KV, secret CHAT_COMMAND_KEY.
 // Restrict the command to moderators in your bot; the key keeps the URL private.
@@ -25,6 +25,7 @@ const NAME_RULES = {
   twitch: /^[a-z0-9_]{3,25}$/,
   kick: /^[a-z0-9_-]{3,25}$/,
 };
+const YT_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function keyMatches(given, expected) {
   if (!expected || given.length !== expected.length) return false;
@@ -35,11 +36,29 @@ function keyMatches(given, expected) {
   return diff === 0;
 }
 
+function youtubeId(s) {
+  const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|live\/|embed\/|shorts\/|v\/))([A-Za-z0-9_-]{11})/i);
+  if (m) return m[1];
+  return YT_ID.test(s) ? s : null; // video IDs are case-sensitive, never lowercase them
+}
+
 function parseTarget(raw) {
   const parts = raw.trim().split(/\s+/).filter(Boolean);
-  let platform = null;
-  let name = parts[0] || "";
+  const first = parts[0] || "";
 
+  // YouTube needs a prefix or a link, since an 11-character ID could also be a Twitch name.
+  let yt = null;
+  const ytPrefixed = first.match(/^(?:youtube|yt):(.+)$/i);
+  if (ytPrefixed) yt = ytPrefixed[1];
+  else if (/^(youtube|yt)$/i.test(first) && parts[1]) yt = parts[1];
+  else if (/(youtu\.be\/|youtube\.com\/)/i.test(first)) yt = first;
+  if (yt !== null) {
+    const id = youtubeId(yt);
+    return id ? { platform: "youtube", channel: id } : null;
+  }
+
+  let platform = null;
+  let name = first;
   const prefixed = name.match(/^(kick|twitch):(.+)$/i);
   if (prefixed) {
     platform = prefixed[1].toLowerCase();
@@ -72,14 +91,16 @@ export async function onRequestGet({ request, env }) {
   const word = q.toLowerCase();
   const saved = (await env.HOST_KV.get("host", "json")) || {};
   const state = {
-    platform: saved.platform === "kick" ? "kick" : "twitch",
+    platform: ["kick", "youtube"].includes(saved.platform) ? saved.platform : "twitch",
     channel: saved.channel || null,
     enabled: !!saved.enabled,
   };
-  const describe = () => state.channel + " on " + LABEL[state.platform];
+  const yt = () => state.platform === "youtube";
+  const describe = () => (yt() ? "YouTube video " + state.channel : state.channel + " on " + LABEL[state.platform]);
+  const active = () => (yt() ? "Featuring " : "Hosting ") + describe() + " while offline.";
 
   if (word === "" || word === "status") {
-    if (state.enabled) return text("Hosting " + describe() + " while offline.");
+    if (state.enabled) return text(active());
     return text(state.channel ? "Host mode is off (last: " + describe() + ")." : "Host mode is off.");
   }
 
@@ -90,17 +111,17 @@ export async function onRequestGet({ request, env }) {
   }
 
   if (word === "on") {
-    if (!state.channel) return text("No channel saved. Use: !host <channel> or !host kick <channel>");
+    if (!state.channel) return text("Nothing saved. Use: !host <channel>, !host kick <channel> or !host youtube <id>");
     state.enabled = true;
     await env.HOST_KV.put("host", JSON.stringify(state));
-    return text("Hosting " + describe() + " while offline.");
+    return text(active());
   }
 
   const target = parseTarget(q);
-  if (!target) return text("That doesn't look like a valid channel name.");
+  if (!target) return text("That doesn't look like a valid channel name or YouTube video ID.");
   state.platform = target.platform;
   state.channel = target.channel;
   state.enabled = true;
   await env.HOST_KV.put("host", JSON.stringify(state));
-  return text("Now hosting " + describe() + " while offline.");
+  return text("Now " + active().charAt(0).toLowerCase() + active().slice(1));
 }

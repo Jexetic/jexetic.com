@@ -1,9 +1,11 @@
-// Host mode: show another Twitch or Kick channel in the embed while you're offline.
+// Host mode: show another Twitch or Kick channel, or a YouTube video/stream,
+// in the embed while you're offline.
 //
-//   GET  /api/host   -> { "platform": "twitch"|"kick", "channel": string|null, "enabled": boolean }  (public)
-//   POST /api/host   -> set platform, channel and/or enabled                                         (needs token)
+//   GET  /api/host   -> { "platform": "twitch"|"kick"|"youtube", "channel": string|null, "enabled": boolean }  (public)
+//   POST /api/host   -> set platform, channel and/or enabled                                                   (needs token)
 //        Authorization: Bearer <ADMIN_TOKEN>
-//        Body (JSON): { "platform": "kick", "channel": "somestreamer", "enabled": true }
+//        Body (JSON): { "platform": "youtube", "channel": "dQw4w9WgXcQ", "enabled": true }
+//        For YouTube, "channel" is the 11-character video ID (a watch/live/youtu.be link also works).
 //
 // Needs: KV binding HOST_KV, secret ADMIN_TOKEN.
 
@@ -28,12 +30,22 @@ function authorized(request, env) {
 const NAME_RULES = {
   twitch: /^[a-z0-9_]{3,25}$/,
   kick: /^[a-z0-9_-]{3,25}$/,
+  youtube: /^[A-Za-z0-9_-]{11}$/, // video IDs are case-sensitive
 };
+
+function normalize(platform, value) {
+  const v = String(value).trim();
+  if (platform === "youtube") {
+    const m = v.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|live\/|embed\/|shorts\/))([A-Za-z0-9_-]{11})/i);
+    return m ? m[1] : v;
+  }
+  return v.replace(/^@/, "").toLowerCase();
+}
 
 async function readState(env) {
   const h = await env.HOST_KV.get("host", "json");
   return {
-    platform: h && h.platform === "kick" ? "kick" : "twitch",
+    platform: h && ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch",
     channel: (h && h.channel) || null,
     enabled: !!(h && h.enabled),
   };
@@ -59,13 +71,15 @@ export async function onRequestPost({ request, env }) {
 
   if (body.platform !== undefined) {
     const platform = String(body.platform).trim().toLowerCase();
-    if (!NAME_RULES[platform]) return json({ error: 'platform must be "twitch" or "kick"' }, 400);
+    if (!NAME_RULES[platform]) {
+      return json({ error: 'platform must be "twitch", "kick" or "youtube"' }, 400);
+    }
     state.platform = platform;
   }
   if (body.channel !== undefined) {
-    const channel = String(body.channel).trim().replace(/^@/, "").toLowerCase();
+    const channel = normalize(state.platform, body.channel);
     if (!NAME_RULES[state.platform].test(channel)) {
-      return json({ error: "Invalid channel name for " + state.platform }, 400);
+      return json({ error: "Invalid " + (state.platform === "youtube" ? "video ID" : "channel name") + " for " + state.platform }, 400);
     }
     state.channel = channel;
   } else if (body.platform !== undefined && state.channel && !NAME_RULES[state.platform].test(state.channel)) {
