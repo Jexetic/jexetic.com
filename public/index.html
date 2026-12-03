@@ -41,11 +41,6 @@ h1 { margin: 0 0 40px; font-family: "Press Start 2P", "Courier New", monospace; 
 .mode[hidden] { display: none; }
 .mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); flex: none; }
 .mode a { color: var(--text); font-weight: 500; text-decoration: none; }
-.mode.live { --dot: #3ddc84; }
-.mode.featured { --dot: #ff0000; }
-.mode .label { color: var(--text); font-weight: 600; }
-.mode.live a, .mode.featured a { color: var(--muted); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
-.mode.live a:hover, .mode.featured a:hover { color: var(--text); }
 .mode a:hover { text-decoration: underline; }
 .stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; text-align: left; }
 .stage.has-chat { grid-template-columns: minmax(0, 1fr) 340px; }
@@ -170,33 +165,18 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; }
     cur = ch ? { platform: platform, channel: ch } : null;
     mode.textContent = "";
     mode.hidden = true;
-    mode.classList.remove("live", "featured");
-    if (!ch) {
+        if (!ch) {
       box.hidden = true;
       player.innerHTML = "";
       renderChat();
       return;
     }
-    if (hosting && platform === "youtube") {
-      mode.classList.add("featured");
-      var fl = document.createElement("span");
-      fl.className = "label";
-      fl.textContent = "Featured Video";
-      mode.appendChild(fl);
-      mode.appendChild(link(pageUrl(platform, ch), "Watch on YouTube"));
-    } else if (hosting) {
+    if (hosting && (platform === "twitch" || platform === "kick")) {
       mode.appendChild(document.createTextNode("Offline, hosting "));
       mode.appendChild(link(pageUrl(platform, ch), ch));
       mode.appendChild(document.createTextNode(" on " + NAMES[platform]));
-    } else {
-      mode.classList.add("live");
-      var label = document.createElement("span");
-      label.className = "label";
-      label.textContent = "Live now";
-      mode.appendChild(label);
-      mode.appendChild(link(pageUrl(platform, ch), "Watch on " + NAMES[platform]));
+      mode.hidden = false;
     }
-    mode.hidden = false;
     if (changed) {
       player.innerHTML = "";
       var f = frame(playerSrc(platform, ch), platform === "youtube" ? "Featured video" : ch + " on " + NAMES[platform]);
