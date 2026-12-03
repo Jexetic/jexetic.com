@@ -2,9 +2,9 @@
 //
 // What the page shows, in priority order:
 //   1. You, if your Twitch channel is live              -> live: "twitch"
-//   2. Hosted Twitch or Kick channel (HOST_KV "host")    -> host
-//   3. First online channel from the backup Twitch list  -> host (HOST_KV "backup", list order = priority)
-//   4. Hosted YouTube video (HOST_KV "host")             -> host
+//   2. Host: Twitch channel, Kick channel or YouTube video (HOST_KV "host")   -> host
+//   3. First online channel from the backup Twitch list (HOST_KV "backup", list order = priority) -> host
+//   4. Featured video, a YouTube video ID (HOST_KV "featured")                -> host, platform "youtube"
 //
 // GET /api/live?own=1 -> { "live": "twitch" | null, "ok": boolean }
 //   Light version for open tabs that re-check periodically: only your own Twitch channel,
@@ -90,7 +90,7 @@ export async function onRequestGet({ env, request }) {
     }
   }
 
-  // 2. Hosted Twitch or Kick channel
+  // 2. Host (Twitch, Kick or YouTube)
   let manual = null;
   if (env.HOST_KV) {
     try {
@@ -102,7 +102,7 @@ export async function onRequestGet({ env, request }) {
       healthy = false;
     }
   }
-  if (manual && manual.platform !== "youtube") return reply({ live: null, host: manual });
+  if (manual) return reply({ live: null, host: manual });
 
   // 3. Backup Twitch list: first online channel, in list order
   if (hasTwitch && env.HOST_KV) {
@@ -119,8 +119,17 @@ export async function onRequestGet({ env, request }) {
     }
   }
 
-  // 4. Hosted YouTube video
-  if (manual) return reply({ live: null, host: manual });
+  // 4. Featured video (lowest priority)
+  if (env.HOST_KV) {
+    try {
+      const f = await env.HOST_KV.get("featured", "json");
+      if (f && f.enabled && /^[A-Za-z0-9_-]{11}$/.test(f.id || "")) {
+        return reply({ live: null, host: { platform: "youtube", channel: f.id } });
+      }
+    } catch (e) {
+      healthy = false;
+    }
+  }
 
   return reply({ live: null, host: null });
 }

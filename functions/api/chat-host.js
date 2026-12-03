@@ -5,8 +5,9 @@
 //
 //   q = "somestreamer"                 -> Twitch channel, host mode on
 //   q = "kick somestreamer"            -> Kick channel (also "kick:name" or a kick.com link)
-//   q = "youtube dQw4w9WgXcQ"          -> YouTube video or stream as Featured Video
+//   q = "youtube dQw4w9WgXcQ"          -> YouTube video or stream as the host
 //                                         (also "yt <id>", "youtube:<id>", or any youtube.com / youtu.be link)
+//                                         For the lowest-priority fallback video, use /api/chat-featured instead.
 //   q = "off"                          -> host mode off (target is remembered)
 //   q = "on"                           -> back on with the saved target
 //   q = "" / "status"                  -> report the current setting
@@ -97,7 +98,7 @@ export async function onRequestGet({ request, env }) {
   };
   const yt = () => state.platform === "youtube";
   const describe = () => (yt() ? "YouTube video " + state.channel : state.channel + " on " + LABEL[state.platform]);
-  const active = () => (yt() ? "Featuring " : "Hosting ") + describe() + " while offline.";
+  const active = () => "Hosting " + describe() + " while offline.";
 
   if (word === "" || word === "status") {
     if (state.enabled) return text(active());
