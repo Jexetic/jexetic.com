@@ -1,5 +1,6 @@
-// GET /api/live -> { "live": "twitch" | null, "host": { "platform", "channel", "source", "message" } | null }
-//   source: "host" | "backup" | "featured" (the page styles the pill from this); message: custom pill text for "host"
+// GET /api/live -> { "live": "twitch" | null, "host": { "platform", "channel", "source", "name" } | null }
+//   source: "host" | "backup" | "featured" (the page styles the pill from this)
+//   name: for a YouTube host, the channel name to show in the pill (null if none was given)
 //
 // What the page shows, in priority order:
 //   1. You, if your Twitch channel is live              -> live: "twitch"
@@ -101,7 +102,7 @@ export async function onRequestGet({ env, request }) {
           platform: ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch",
           channel: h.channel,
           source: "host",
-          message: typeof h.message === "string" && h.message ? h.message : null,
+          name: h.platform === "youtube" && typeof h.name === "string" && h.name ? h.name : null,
         };
       }
     } catch (e) {

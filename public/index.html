@@ -244,20 +244,21 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
 
   // The pill is always shown. Style and text depend on where the embed came from:
   //   live     purple, pulsing   "Jexetic is live on Twitch!"
-  //   host     amber, pulsing    your custom message, or "Offline, hosting <channel> on <platform>"
+  //   host     amber, pulsing    "Offline, hosting <channel> on <platform>"; YouTube uses the name from the command
   //   backup   amber, pulsing    "Offline, hosting <channel> on Twitch"
   //   featured red, static       "Featured Video"
-  function renderPill(kind, platform, ch, message) {
+  function renderPill(kind, platform, ch, name) {
     mode.textContent = "";
     mode.className = "mode" + (kind === "live" ? " live" : kind === "featured" ? " featured" : "");
     if (kind === "live") {
       mode.appendChild(document.createTextNode(DISPLAY_NAME + " is live on Twitch!"));
     } else if (kind === "featured") {
       mode.appendChild(document.createTextNode("Featured Video"));
-    } else if (kind === "host" && message) {
-      mode.appendChild(document.createTextNode(message));
     } else if (platform === "youtube") {
-      mode.appendChild(document.createTextNode("Offline, hosting a video on YouTube"));
+      // your text from the command is the channel name; it links to the hosted stream
+      mode.appendChild(document.createTextNode("Offline, hosting "));
+      mode.appendChild(link(pageUrl(platform, ch), name || "a stream"));
+      mode.appendChild(document.createTextNode(" on YouTube"));
     } else {
       mode.appendChild(document.createTextNode("Offline, hosting "));
       mode.appendChild(link(pageUrl(platform, ch), ch));
@@ -266,7 +267,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
     mode.hidden = false;
   }
 
-  // info: { kind: "live" | "host" | "backup" | "featured", message?: string }
+  // info: { kind: "live" | "host" | "backup" | "featured", name?: YouTube channel name }
   function setTarget(platform, ch, info) {
     var changed = !cur || cur.platform !== platform || cur.channel !== ch;
     cur = ch ? { platform: platform, channel: ch } : null;
@@ -278,7 +279,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
       renderChat();
       return;
     }
-    renderPill(info.kind, platform, ch, info.message);
+    renderPill(info.kind, platform, ch, info.name);
     if (changed) {
       player.innerHTML = "";
       var f = frame(playerSrc(platform, ch), platform === "youtube" ? "YouTube video" : ch + " on " + NAMES[platform]);
@@ -299,7 +300,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
       setTarget(live, OWN[live], { kind: "live" });
     } else if (host && host.channel) {
       var kind = host.source === "backup" || host.source === "featured" ? host.source : "host";
-      setTarget(NAMES[host.platform] ? host.platform : "twitch", host.channel, { kind: kind, message: host.message });
+      setTarget(NAMES[host.platform] ? host.platform : "twitch", host.channel, { kind: kind, name: host.name });
     } else {
       setTarget(null, null, {});
     }
