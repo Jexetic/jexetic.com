@@ -6,6 +6,10 @@
 //   3. First online channel from the backup Twitch list  -> host (HOST_KV "backup", list order = priority)
 //   4. Hosted YouTube video (HOST_KV "host")             -> host
 //
+// GET /api/live?own=1 -> { "live": "twitch" | null, "ok": boolean }
+//   Light version for open tabs that re-check periodically: only your own Twitch channel,
+//   no KV reads and no backup-list lookup.
+//
 // Environment variables: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET (Secret),
 // optional TWITCH_CHANNEL (default "jexetic"). KV binding: HOST_KV.
 
@@ -45,10 +49,29 @@ async function liveLogins(env, logins) {
   return new Set((data.data || []).map((s) => String(s.user_login).toLowerCase()));
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ env, request }) {
   const hasTwitch = !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET);
   const own = (env.TWITCH_CHANNEL || "jexetic").toLowerCase();
+  const ownOnly = new URL(request.url).searchParams.get("own") === "1";
   let healthy = true;
+
+  // Light mode for periodic re-checks from open tabs: one Twitch lookup, nothing else.
+  if (ownOnly) {
+    let live = false;
+    if (hasTwitch) {
+      try {
+        live = (await liveLogins(env, [own])).has(own);
+      } catch (e) {
+        healthy = false;
+      }
+    }
+    return new Response(JSON.stringify({ live: live ? "twitch" : null, ok: healthy }), {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": healthy ? "public, max-age=30" : "no-store",
+      },
+    });
+  }
 
   const reply = (body) =>
     new Response(JSON.stringify(body), {

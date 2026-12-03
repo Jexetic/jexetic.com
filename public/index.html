@@ -185,6 +185,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   var mode = document.getElementById("mode");
   var wide = window.matchMedia("(min-width: 900px)");
   var cur = null;
+  var curHosting = false;
 
   function enc(x) { return encodeURIComponent(x); }
   function parentQ() { return "&parent=" + enc(location.hostname); }
@@ -229,6 +230,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   function setTarget(platform, ch, hosting) {
     var changed = !cur || cur.platform !== platform || cur.channel !== ch;
     cur = ch ? { platform: platform, channel: ch } : null;
+    curHosting = !!hosting;
     mode.textContent = "";
     mode.hidden = true;
         if (!ch) {
@@ -256,16 +258,49 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
 
   if (wide.addEventListener) wide.addEventListener("change", renderChat);
 
-  fetch("/api/live", { cache: "no-store" })
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      var live = d.live === true ? "twitch" : d.live;
-      var host = typeof d.host === "string" ? { platform: "twitch", channel: d.host } : d.host;
-      if (live && OWN[live]) setTarget(live, OWN[live], false);
-      else if (host && host.channel) setTarget(NAMES[host.platform] ? host.platform : "twitch", host.channel, true);
-      else setTarget(null, null, false);
-    })
-    .catch(function () {});
+  function applyFull(d) {
+    var live = d.live === true ? "twitch" : d.live;
+    var host = typeof d.host === "string" ? { platform: "twitch", channel: d.host } : d.host;
+    if (live && OWN[live]) setTarget(live, OWN[live], false);
+    else if (host && host.channel) setTarget(NAMES[host.platform] ? host.platform : "twitch", host.channel, true);
+    else setTarget(null, null, false);
+  }
+
+  // Full check: you, then hosted channel, then backup list, then YouTube. Runs on page load,
+  // and again if you go offline while a tab is showing your stream.
+  function fullCheck() {
+    lastCheck = Date.now();
+    return fetch("/api/live", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(applyFull)
+      .catch(function () {});
+  }
+
+  function showingOwn() { return !!cur && !curHosting && cur.platform === "twitch"; }
+
+  // Light check for open tabs: only asks whether you are live.
+  function pollOwn() {
+    lastCheck = Date.now();
+    fetch("/api/live?own=1", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) return;
+        if (d.live === "twitch" && !showingOwn()) setTarget("twitch", OWN.twitch, false);
+        else if (!d.live && showingOwn()) fullCheck();
+      })
+      .catch(function () {});
+  }
+
+  // Only tabs that are visible AND focused poll, at most once every 10 minutes.
+  var INTERVAL = 10 * 60 * 1000;
+  var lastCheck = Date.now();
+  function active() { return document.visibilityState === "visible" && document.hasFocus(); }
+  function maybePoll() { if (active() && Date.now() - lastCheck >= INTERVAL) pollOwn(); }
+  setInterval(maybePoll, 60 * 1000);
+  document.addEventListener("visibilitychange", maybePoll);
+  window.addEventListener("focus", maybePoll);
+
+  fullCheck();
 })();
 </script>
 </body>
