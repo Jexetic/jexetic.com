@@ -1,6 +1,10 @@
 // GET /api/live -> { "live": "twitch" | null, "host": { "platform", "channel" } | null }
-//   live: "twitch" when your Twitch channel is live
-//   host: channel to show while you're offline (null when host mode is off)
+//
+// What the page shows, in priority order:
+//   1. You, if your Twitch channel is live              -> live: "twitch"
+//   2. Hosted Twitch or Kick channel (HOST_KV "host")    -> host
+//   3. First online channel from the backup Twitch list  -> host (HOST_KV "backup", list order = priority)
+//   4. Hosted YouTube video (HOST_KV "host")             -> host
 //
 // Environment variables: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET (Secret),
 // optional TWITCH_CHANNEL (default "jexetic"). KV binding: HOST_KV.
@@ -26,42 +30,74 @@ async function getToken(env) {
   return token;
 }
 
-async function isLive(env) {
-  const channel = env.TWITCH_CHANNEL || "jexetic";
+// One Twitch request for up to 100 channels. Returns the set of logins that are live.
+async function liveLogins(env, logins) {
   const t = await getToken(env);
-  const res = await fetch(
-    "https://api.twitch.tv/helix/streams?user_login=" + encodeURIComponent(channel),
-    { headers: { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + t } }
-  );
+  const params = new URLSearchParams();
+  logins.slice(0, 100).forEach((l) => params.append("user_login", l));
+  params.set("first", "100");
+  const res = await fetch("https://api.twitch.tv/helix/streams?" + params.toString(), {
+    headers: { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: "Bearer " + t },
+  });
   if (res.status === 401) token = null;
   if (!res.ok) throw new Error("streams request failed");
   const data = await res.json();
-  return data.data.length > 0;
+  return new Set((data.data || []).map((s) => String(s.user_login).toLowerCase()));
 }
 
 export async function onRequestGet({ env }) {
-  let live = false;
+  const hasTwitch = !!(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET);
+  const own = (env.TWITCH_CHANNEL || "jexetic").toLowerCase();
   let healthy = true;
-  try {
-    live = await isLive(env);
-  } catch (e) {
-    healthy = false;
+
+  const reply = (body) =>
+    new Response(JSON.stringify(body), {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": healthy ? "public, max-age=30" : "no-store",
+      },
+    });
+
+  // 1. You
+  if (hasTwitch) {
+    try {
+      if ((await liveLogins(env, [own])).has(own)) return reply({ live: "twitch", host: null });
+    } catch (e) {
+      healthy = false;
+    }
   }
 
-  let host = null;
-  if (!live && env.HOST_KV) {
+  // 2. Hosted Twitch or Kick channel
+  let manual = null;
+  if (env.HOST_KV) {
     try {
       const h = await env.HOST_KV.get("host", "json");
       if (h && h.enabled && h.channel) {
-        host = { platform: ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch", channel: h.channel };
+        manual = { platform: ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch", channel: h.channel };
       }
-    } catch (e) {}
+    } catch (e) {
+      healthy = false;
+    }
+  }
+  if (manual && manual.platform !== "youtube") return reply({ live: null, host: manual });
+
+  // 3. Backup Twitch list: first online channel, in list order
+  if (hasTwitch && env.HOST_KV) {
+    try {
+      const b = await env.HOST_KV.get("backup", "json");
+      const list = b && Array.isArray(b.channels) ? b.channels.filter((c) => c !== own) : [];
+      if (list.length) {
+        const online = await liveLogins(env, list);
+        const pick = list.find((c) => online.has(c));
+        if (pick) return reply({ live: null, host: { platform: "twitch", channel: pick } });
+      }
+    } catch (e) {
+      healthy = false;
+    }
   }
 
-  return new Response(JSON.stringify({ live: live ? "twitch" : null, host }), {
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": healthy ? "public, max-age=30" : "no-store",
-    },
-  });
+  // 4. Hosted YouTube video
+  if (manual) return reply({ live: null, host: manual });
+
+  return reply({ live: null, host: null });
 }
