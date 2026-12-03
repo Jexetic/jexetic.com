@@ -7,11 +7,14 @@
 //   q = "kick somestreamer"            -> Kick channel (also "kick:name" or a kick.com link)
 //   q = "youtube dQw4w9WgXcQ"          -> YouTube video or stream as the host
 //                                         (also "yt <id>", "youtube:<id>", or any youtube.com / youtu.be link)
-//                                         For the lowest-priority fallback video, use /api/chat-featured instead.
-//   q = "off"                          -> host mode off (target is remembered)
+//   Anything typed AFTER the channel becomes the pill message (max 120 chars), e.g.
+//   q = "kick somestreamer Go say hi to my friend!"   -> pill reads "Go say hi to my friend!"
+//   With no message the pill uses its default text ("Offline, hosting somestreamer on Kick").
+//   q = "off"                          -> host mode off (target and message are remembered)
 //   q = "on"                           -> back on with the saved target
 //   q = "" / "status"                  -> report the current setting
 //
+// For the lowest-priority fallback video, use /api/chat-featured instead.
 // Needs: KV binding HOST_KV, secret CHAT_COMMAND_KEY.
 // Restrict the command to moderators in your bot; the key keeps the URL private.
 
@@ -27,6 +30,7 @@ const NAME_RULES = {
   kick: /^[a-z0-9_-]{3,25}$/,
 };
 const YT_ID = /^[A-Za-z0-9_-]{11}$/;
+const MAX_MESSAGE = 120;
 
 function keyMatches(given, expected) {
   if (!expected || given.length !== expected.length) return false;
@@ -43,23 +47,32 @@ function youtubeId(s) {
   return YT_ID.test(s) ? s : null; // video IDs are case-sensitive, never lowercase them
 }
 
+function cleanMessage(words) {
+  return words.join(" ").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_MESSAGE);
+}
+
+// Returns { platform, channel, message } or null. Words after the channel are the message.
 function parseTarget(raw) {
   const parts = raw.trim().split(/\s+/).filter(Boolean);
   const first = parts[0] || "";
 
   // YouTube needs a prefix or a link, since an 11-character ID could also be a Twitch name.
   let yt = null;
+  let used = 1;
   const ytPrefixed = first.match(/^(?:youtube|yt):(.+)$/i);
   if (ytPrefixed) yt = ytPrefixed[1];
-  else if (/^(youtube|yt)$/i.test(first) && parts[1]) yt = parts[1];
-  else if (/(youtu\.be\/|youtube\.com\/)/i.test(first)) yt = first;
+  else if (/^(youtube|yt)$/i.test(first) && parts[1]) {
+    yt = parts[1];
+    used = 2;
+  } else if (/(youtu\.be\/|youtube\.com\/)/i.test(first)) yt = first;
   if (yt !== null) {
     const id = youtubeId(yt);
-    return id ? { platform: "youtube", channel: id } : null;
+    return id ? { platform: "youtube", channel: id, message: cleanMessage(parts.slice(used)) } : null;
   }
 
   let platform = null;
   let name = first;
+  used = 1;
   const prefixed = name.match(/^(kick|twitch):(.+)$/i);
   if (prefixed) {
     platform = prefixed[1].toLowerCase();
@@ -67,6 +80,7 @@ function parseTarget(raw) {
   } else if (/^(kick|twitch)$/i.test(name) && parts[1]) {
     platform = name.toLowerCase();
     name = parts[1];
+    used = 2;
   }
 
   const url = name.match(/(kick\.com|twitch\.tv)\/([A-Za-z0-9_-]+)/i);
@@ -77,7 +91,9 @@ function parseTarget(raw) {
 
   name = name.replace(/^@/, "").toLowerCase();
   platform = platform || "twitch";
-  return NAME_RULES[platform].test(name) ? { platform, channel: name } : null;
+  return NAME_RULES[platform].test(name)
+    ? { platform, channel: name, message: cleanMessage(parts.slice(used)) }
+    : null;
 }
 
 export async function onRequestGet({ request, env }) {
@@ -95,10 +111,13 @@ export async function onRequestGet({ request, env }) {
     platform: ["kick", "youtube"].includes(saved.platform) ? saved.platform : "twitch",
     channel: saved.channel || null,
     enabled: !!saved.enabled,
+    message: typeof saved.message === "string" ? saved.message : "",
   };
   const yt = () => state.platform === "youtube";
   const describe = () => (yt() ? "YouTube video " + state.channel : state.channel + " on " + LABEL[state.platform]);
-  const active = () => "Hosting " + describe() + " while offline.";
+  const withMessage = (s) => (state.message ? s + ' Pill says: "' + state.message + '"' : s);
+  const active = () => withMessage("Hosting " + describe() + " while offline.");
+  const save = () => env.HOST_KV.put("host", JSON.stringify(state));
 
   if (word === "" || word === "status") {
     if (state.enabled) return text(active());
@@ -107,14 +126,14 @@ export async function onRequestGet({ request, env }) {
 
   if (word === "off" || word === "stop" || word === "clear") {
     state.enabled = false;
-    await env.HOST_KV.put("host", JSON.stringify(state));
+    await save();
     return text("Host mode off.");
   }
 
   if (word === "on") {
     if (!state.channel) return text("Nothing saved. Use: !host <channel>, !host kick <channel> or !host youtube <id>");
     state.enabled = true;
-    await env.HOST_KV.put("host", JSON.stringify(state));
+    await save();
     return text(active());
   }
 
@@ -122,7 +141,9 @@ export async function onRequestGet({ request, env }) {
   if (!target) return text("That doesn't look like a valid channel name or YouTube video ID.");
   state.platform = target.platform;
   state.channel = target.channel;
+  state.message = target.message; // a new host replaces the old message ("" = default pill text)
   state.enabled = true;
-  await env.HOST_KV.put("host", JSON.stringify(state));
-  return text("Now " + active().charAt(0).toLowerCase() + active().slice(1));
+  await save();
+  const line = active();
+  return text("Now " + line.charAt(0).toLowerCase() + line.slice(1));
 }

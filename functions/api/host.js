@@ -1,10 +1,12 @@
 // Host mode: show another Twitch or Kick channel, or a YouTube video/stream,
 // in the embed while you're offline.
 //
-//   GET  /api/host   -> { "platform": "twitch"|"kick"|"youtube", "channel": string|null, "enabled": boolean }  (public)
+//   GET  /api/host   -> { "platform": "twitch"|"kick"|"youtube", "channel": string|null, "enabled": boolean, "message": string }  (public)
 //   POST /api/host   -> set platform, channel and/or enabled                                                   (needs token)
 //        Authorization: Bearer <ADMIN_TOKEN>
-//        Body (JSON): { "platform": "youtube", "channel": "dQw4w9WgXcQ", "enabled": true }
+//        Body (JSON): { "platform": "youtube", "channel": "dQw4w9WgXcQ", "enabled": true, "message": "Watch this!" }
+//        "message" is the text shown in the pill (max 120 chars). Setting a new channel without a message
+//        clears the old one, so the pill falls back to its default text. "message": "" clears it too.
 //        For YouTube, "channel" is the 11-character video ID (a watch/live/youtu.be link also works).
 //
 // Needs: KV binding HOST_KV, secret ADMIN_TOKEN.
@@ -42,12 +44,16 @@ function normalize(platform, value) {
   return v.replace(/^@/, "").toLowerCase();
 }
 
+const MAX_MESSAGE = 120;
+const cleanMessage = (v) => String(v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_MESSAGE);
+
 async function readState(env) {
   const h = await env.HOST_KV.get("host", "json");
   return {
     platform: h && ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch",
     channel: (h && h.channel) || null,
     enabled: !!(h && h.enabled),
+    message: h && typeof h.message === "string" ? h.message : "",
   };
 }
 
@@ -84,6 +90,11 @@ export async function onRequestPost({ request, env }) {
     state.channel = channel;
   } else if (body.platform !== undefined && state.channel && !NAME_RULES[state.platform].test(state.channel)) {
     return json({ error: "Saved channel isn't valid on " + state.platform + ", send a channel too" }, 400);
+  }
+  if (body.message !== undefined) {
+    state.message = cleanMessage(body.message);
+  } else if (body.channel !== undefined || body.platform !== undefined) {
+    state.message = ""; // new host, fresh message
   }
   if (body.enabled !== undefined) {
     state.enabled = body.enabled === true;

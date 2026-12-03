@@ -55,8 +55,8 @@ body::before {
   to   { opacity: 1; translate: 0 0; }
 }
 @keyframes pulse {
-  0%   { box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55); }
-  70%, 100% { box-shadow: 0 0 0 7px rgba(245, 165, 36, 0); }
+  0%   { box-shadow: 0 0 0 0 var(--pulse); }
+  70%, 100% { box-shadow: 0 0 0 7px transparent; }
 }
 
 main { width: 100%; max-width: 1120px; padding: 72px 20px 48px; text-align: center; }
@@ -79,6 +79,7 @@ h1 {
 @supports (height: 100svh) { .live { --cap: max(480px, calc((100svh - 450px) * 16 / 9)); } }
 .mode {
   --dot: #f5a524;
+  --pulse: rgba(245, 165, 36, 0.55);
   display: inline-flex; align-items: center; gap: 8px;
   height: 32px; margin: 0 0 12px; padding: 0 14px;
   background: var(--glass);
@@ -88,6 +89,9 @@ h1 {
 .mode[hidden] { display: inline-flex; visibility: hidden; } /* keeps its height so nothing shifts */
 .mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); flex: none; animation: pulse 2s ease-out infinite; }
 .mode a { color: var(--text); font-weight: 700; text-decoration: none; }
+.mode.live { --dot: #9146ff; --pulse: rgba(145, 70, 255, 0.55); background: rgba(145, 70, 255, 0.16); border-color: rgba(145, 70, 255, 0.55); color: var(--text); font-weight: 700; }
+.mode.featured { --dot: #ff0000; }
+.mode.featured::before { animation: none; }
 .mode a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; text-align: left; margin: 0 auto; max-width: var(--cap); }
 @media (min-width: 900px) {
@@ -187,6 +191,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   var KICK_CHAT = false;
 
   var OWN = { twitch: "jexetic" };
+  var DISPLAY_NAME = "Jexetic";
   var NAMES = { twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
   var box = document.getElementById("live");
   var stage = document.getElementById("stage");
@@ -195,7 +200,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   var mode = document.getElementById("mode");
   var wide = window.matchMedia("(min-width: 900px)");
   var cur = null;
-  var curHosting = false;
+  var curKind = null; // "live" | "host" | "backup" | "featured"
 
   function enc(x) { return encodeURIComponent(x); }
   function parentQ() { return "&parent=" + enc(location.hostname); }
@@ -237,27 +242,46 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
     if (src) chat.appendChild(frame(src, cur.channel + " chat"));
   }
 
-  function setTarget(platform, ch, hosting) {
+  // The pill is always shown. Style and text depend on where the embed came from:
+  //   live     purple, pulsing   "Jexetic is live on Twitch!"
+  //   host     amber, pulsing    your custom message, or "Offline, hosting <channel> on <platform>"
+  //   backup   amber, pulsing    "Offline, hosting <channel> on Twitch"
+  //   featured red, static       "Featured Video"
+  function renderPill(kind, platform, ch, message) {
+    mode.textContent = "";
+    mode.className = "mode" + (kind === "live" ? " live" : kind === "featured" ? " featured" : "");
+    if (kind === "live") {
+      mode.appendChild(document.createTextNode(DISPLAY_NAME + " is live on Twitch!"));
+    } else if (kind === "featured") {
+      mode.appendChild(document.createTextNode("Featured Video"));
+    } else if (kind === "host" && message) {
+      mode.appendChild(document.createTextNode(message));
+    } else if (platform === "youtube") {
+      mode.appendChild(document.createTextNode("Offline, hosting a video on YouTube"));
+    } else {
+      mode.appendChild(document.createTextNode("Offline, hosting "));
+      mode.appendChild(link(pageUrl(platform, ch), ch));
+      mode.appendChild(document.createTextNode(" on " + NAMES[platform]));
+    }
+    mode.hidden = false;
+  }
+
+  // info: { kind: "live" | "host" | "backup" | "featured", message?: string }
+  function setTarget(platform, ch, info) {
     var changed = !cur || cur.platform !== platform || cur.channel !== ch;
     cur = ch ? { platform: platform, channel: ch } : null;
-    curHosting = !!hosting;
-    mode.textContent = "";
-    mode.hidden = true;
-        if (!ch) {
+    curKind = ch ? info.kind : null;
+    if (!ch) {
+      mode.hidden = true;
       box.hidden = true;
       player.innerHTML = "";
       renderChat();
       return;
     }
-    if (hosting && (platform === "twitch" || platform === "kick")) {
-      mode.appendChild(document.createTextNode("Offline, hosting "));
-      mode.appendChild(link(pageUrl(platform, ch), ch));
-      mode.appendChild(document.createTextNode(" on " + NAMES[platform]));
-      mode.hidden = false;
-    }
+    renderPill(info.kind, platform, ch, info.message);
     if (changed) {
       player.innerHTML = "";
-      var f = frame(playerSrc(platform, ch), platform === "youtube" ? "Featured video" : ch + " on " + NAMES[platform]);
+      var f = frame(playerSrc(platform, ch), platform === "youtube" ? "YouTube video" : ch + " on " + NAMES[platform]);
       f.allowFullscreen = true;
       f.setAttribute("allow", "autoplay; fullscreen; picture-in-picture; encrypted-media");
       player.appendChild(f);
@@ -270,23 +294,28 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
 
   function applyFull(d) {
     var live = d.live === true ? "twitch" : d.live;
-    var host = typeof d.host === "string" ? { platform: "twitch", channel: d.host } : d.host;
-    if (live && OWN[live]) setTarget(live, OWN[live], false);
-    else if (host && host.channel) setTarget(NAMES[host.platform] ? host.platform : "twitch", host.channel, true);
-    else setTarget(null, null, false);
+    var host = d.host;
+    if (live && OWN[live]) {
+      setTarget(live, OWN[live], { kind: "live" });
+    } else if (host && host.channel) {
+      var kind = host.source === "backup" || host.source === "featured" ? host.source : "host";
+      setTarget(NAMES[host.platform] ? host.platform : "twitch", host.channel, { kind: kind, message: host.message });
+    } else {
+      setTarget(null, null, {});
+    }
   }
 
-  // Full check: you, then hosted channel, then backup list, then YouTube. Runs on page load,
+  // Full check: you, then host, then backup list, then featured video. Runs on page load,
   // and again if you go offline while a tab is showing your stream.
   function fullCheck() {
     lastCheck = Date.now();
     return fetch("/api/live", { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(applyFull)
-      .catch(function () { if (!cur) setTarget(null, null, false); });
+      .catch(function () { if (!cur) setTarget(null, null, {}); });
   }
 
-  function showingOwn() { return !!cur && !curHosting && cur.platform === "twitch"; }
+  function showingOwn() { return curKind === "live"; }
 
   // Light check for open tabs: only asks whether you are live.
   function pollOwn() {
@@ -295,7 +324,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d.ok) return;
-        if (d.live === "twitch" && !showingOwn()) setTarget("twitch", OWN.twitch, false);
+        if (d.live === "twitch" && !showingOwn()) setTarget("twitch", OWN.twitch, { kind: "live" });
         else if (!d.live && showingOwn()) fullCheck();
       })
       .catch(function () {});

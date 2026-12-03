@@ -1,4 +1,5 @@
-// GET /api/live -> { "live": "twitch" | null, "host": { "platform", "channel" } | null }
+// GET /api/live -> { "live": "twitch" | null, "host": { "platform", "channel", "source", "message" } | null }
+//   source: "host" | "backup" | "featured" (the page styles the pill from this); message: custom pill text for "host"
 //
 // What the page shows, in priority order:
 //   1. You, if your Twitch channel is live              -> live: "twitch"
@@ -96,7 +97,12 @@ export async function onRequestGet({ env, request }) {
     try {
       const h = await env.HOST_KV.get("host", "json");
       if (h && h.enabled && h.channel) {
-        manual = { platform: ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch", channel: h.channel };
+        manual = {
+          platform: ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch",
+          channel: h.channel,
+          source: "host",
+          message: typeof h.message === "string" && h.message ? h.message : null,
+        };
       }
     } catch (e) {
       healthy = false;
@@ -112,7 +118,7 @@ export async function onRequestGet({ env, request }) {
       if (list.length) {
         const online = await liveLogins(env, list);
         const pick = list.find((c) => online.has(c));
-        if (pick) return reply({ live: null, host: { platform: "twitch", channel: pick } });
+        if (pick) return reply({ live: null, host: { platform: "twitch", channel: pick, source: "backup" } });
       }
     } catch (e) {
       healthy = false;
@@ -124,7 +130,7 @@ export async function onRequestGet({ env, request }) {
     try {
       const f = await env.HOST_KV.get("featured", "json");
       if (f && f.enabled && /^[A-Za-z0-9_-]{11}$/.test(f.id || "")) {
-        return reply({ live: null, host: { platform: "youtube", channel: f.id } });
+        return reply({ live: null, host: { platform: "youtube", channel: f.id, source: "featured" } });
       }
     } catch (e) {
       healthy = false;
