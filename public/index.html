@@ -42,8 +42,10 @@ h1 { margin: 0 0 40px; font-family: "Press Start 2P", "Courier New", monospace; 
 .mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); flex: none; }
 .mode a { color: var(--text); font-weight: 500; text-decoration: none; }
 .mode a:hover { text-decoration: underline; }
-.stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; text-align: left; }
-.stage.has-chat { grid-template-columns: minmax(0, 1fr) 340px; }
+.live { --cap: max(480px, calc((100vh - 450px) * 16 / 9)); }
+@supports (height: 100svh) { .live { --cap: max(480px, calc((100svh - 450px) * 16 / 9)); } }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; text-align: left; margin: 0 auto; max-width: var(--cap); }
+.stage.has-chat { grid-template-columns: minmax(0, 1fr) 340px; max-width: calc(var(--cap) + 350px); }
 .player, .chat { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #000; min-height: 0; }
 .player { aspect-ratio: 16 / 9; }
 .player iframe, .chat iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
