@@ -108,7 +108,11 @@ h1 {
   box-shadow: 0 24px 60px -24px rgba(59, 130, 246, 0.4);
 }
 .player { aspect-ratio: 16 / 9; }
-.player iframe, .chat iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.player iframe, .chat iframe {
+  position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
+  /* the page is color-scheme: dark; without this, browsers paint a white backing behind players that haven't loaded yet */
+  color-scheme: normal; background: #000;
+}
 
 .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; max-width: 440px; margin: 0 auto; }
 .link:last-child:nth-child(odd) { grid-column: 1 / -1; }
