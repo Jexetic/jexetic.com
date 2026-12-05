@@ -97,6 +97,7 @@ h1 {
 .mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); flex: none; animation: pulse 2s ease-out infinite; }
 .mode a { color: var(--text); font-weight: 700; text-decoration: none; }
 .mode.is-live { --dot: #9146ff; --pulse: rgba(145, 70, 255, 0.55); background: rgba(145, 70, 255, 0.16); border-color: rgba(145, 70, 255, 0.55); color: var(--text); font-weight: 700; }
+.mode.is-kick { --dot: #53fc18; --pulse: rgba(83, 252, 24, 0.5); background: rgba(83, 252, 24, 0.12); border-color: rgba(83, 252, 24, 0.5); }
 .mode.featured { --dot: #ff0000; }
 .mode.featured::before { animation: none; }
 .mode a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -194,6 +195,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   var KICK_CHAT = false;
 
   var OWN = { twitch: "jexetic" };
+  var OWN_KICK = "jexetic"; // hosting this Kick channel shows the green "live on Kick" pill
   var DISPLAY_NAME = "Jexetic";
   var NAMES = { twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
   var box = document.getElementById("live");
@@ -248,13 +250,17 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   // The pill is always shown. Style and text depend on where the embed came from:
   //   live     purple, pulsing   "Jexetic is live on Twitch!"
   //   host     amber, pulsing    "Offline, hosting <channel> on <platform>"; YouTube uses the name from the command
+  //            (hosting your own Kick channel: green, pulsing, "Jexetic is live on Kick!")
   //   backup   amber, pulsing    "Offline, hosting <channel> on Twitch"
   //   featured red, static       "Featured Video"
   function renderPill(kind, platform, ch, name) {
     mode.textContent = "";
-    mode.className = "mode" + (kind === "live" ? " is-live" : kind === "featured" ? " featured" : "");
+    var ownKick = kind === "host" && platform === "kick" && ch.toLowerCase() === OWN_KICK;
+    mode.className = "mode" + (kind === "live" ? " is-live" : ownKick ? " is-live is-kick" : kind === "featured" ? " featured" : "");
     if (kind === "live") {
       mode.appendChild(document.createTextNode(DISPLAY_NAME + " is live on Twitch!"));
+    } else if (ownKick) {
+      mode.appendChild(document.createTextNode(DISPLAY_NAME + " is live on Kick!"));
     } else if (kind === "featured") {
       mode.appendChild(document.createTextNode("Featured Video"));
     } else if (platform === "youtube") {
@@ -357,7 +363,8 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   var PREVIEWS = {
     live: { live: "twitch", host: null },
     host: { live: null, host: { platform: "twitch", channel: OWN.twitch, source: "host" } },
-    "host-kick": { live: null, host: { platform: "kick", channel: "jexetic", source: "host" } },
+    "host-kick": { live: null, host: { platform: "kick", channel: "samplestreamer", source: "host" } },
+    "host-kick-own": { live: null, host: { platform: "kick", channel: "jexetic", source: "host" } },
     "host-youtube": { live: null, host: { platform: "youtube", channel: SAMPLE_VIDEO, source: "host", name: "Sample Streamer" } },
     "host-youtube-noname": { live: null, host: { platform: "youtube", channel: SAMPLE_VIDEO, source: "host" } },
     backup: { live: null, host: { platform: "twitch", channel: OWN.twitch, source: "backup" } },
