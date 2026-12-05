@@ -96,7 +96,7 @@ h1 {
 .mode[hidden] { display: none; }
 .mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); flex: none; animation: pulse 2s ease-out infinite; }
 .mode a { color: var(--text); font-weight: 700; text-decoration: none; }
-.mode.live { --dot: #9146ff; --pulse: rgba(145, 70, 255, 0.55); background: rgba(145, 70, 255, 0.16); border-color: rgba(145, 70, 255, 0.55); color: var(--text); font-weight: 700; }
+.mode.is-live { --dot: #9146ff; --pulse: rgba(145, 70, 255, 0.55); background: rgba(145, 70, 255, 0.16); border-color: rgba(145, 70, 255, 0.55); color: var(--text); font-weight: 700; }
 .mode.featured { --dot: #ff0000; }
 .mode.featured::before { animation: none; }
 .mode a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -252,7 +252,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   //   featured red, static       "Featured Video"
   function renderPill(kind, platform, ch, name) {
     mode.textContent = "";
-    mode.className = "mode" + (kind === "live" ? " live" : kind === "featured" ? " featured" : "");
+    mode.className = "mode" + (kind === "live" ? " is-live" : kind === "featured" ? " featured" : "");
     if (kind === "live") {
       mode.appendChild(document.createTextNode(DISPLAY_NAME + " is live on Twitch!"));
     } else if (kind === "featured") {
@@ -351,11 +351,29 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   var lastCheck = Date.now();
   function active() { return document.visibilityState === "visible" && document.hasFocus(); }
   function maybePoll() { if (active() && Date.now() - lastCheck >= INTERVAL) pollOwn(); }
-  setInterval(maybePoll, 60 * 1000);
-  document.addEventListener("visibilitychange", maybePoll);
-  window.addEventListener("focus", maybePoll);
+  // Preview mode for checking each look without being live: yoursite.com/?preview=live
+  // Uses fixed sample data (your own channels and a sample video), makes no API calls and doesn't poll.
+  var SAMPLE_VIDEO = "dQw4w9WgXcQ";
+  var PREVIEWS = {
+    live: { live: "twitch", host: null },
+    host: { live: null, host: { platform: "twitch", channel: OWN.twitch, source: "host" } },
+    "host-kick": { live: null, host: { platform: "kick", channel: "jexetic", source: "host" } },
+    "host-youtube": { live: null, host: { platform: "youtube", channel: SAMPLE_VIDEO, source: "host", name: "Sample Streamer" } },
+    "host-youtube-noname": { live: null, host: { platform: "youtube", channel: SAMPLE_VIDEO, source: "host" } },
+    backup: { live: null, host: { platform: "twitch", channel: OWN.twitch, source: "backup" } },
+    featured: { live: null, host: { platform: "youtube", channel: SAMPLE_VIDEO, source: "featured" } },
+    none: { live: null, host: null }
+  };
+  var preview = PREVIEWS[new URLSearchParams(location.search).get("preview")];
 
-  fullCheck();
+  if (preview) {
+    applyFull(preview);
+  } else {
+    setInterval(maybePoll, 60 * 1000);
+    document.addEventListener("visibilitychange", maybePoll);
+    window.addEventListener("focus", maybePoll);
+    fullCheck();
+  }
 })();
 </script>
 </body>
