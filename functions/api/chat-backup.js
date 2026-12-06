@@ -1,6 +1,7 @@
-// Chat-command endpoint for the backup Twitch list. Same bot setup as chat-host.
+// Chat-command endpoint for the autohost (backup) Twitch list. Same bot setup as chat-host.
+// The bot command is !autohost; the URL stays /api/chat-backup.
 //
-//   GET /api/chat-backup?key=<CHAT_COMMAND_KEY>&q=<what the viewer typed after !backup>
+//   GET /api/chat-backup?key=<CHAT_COMMAND_KEY>&q=<what the viewer typed after !autohost>
 //
 //   q = "add name1 name2"   -> append channels (names or twitch.tv links)
 //   q = "remove name1"      -> remove channels
@@ -36,8 +37,8 @@ function normalize(value) {
 }
 
 function show(list) {
-  if (!list.length) return "Backup list is empty.";
-  let out = "Backup list (" + list.length + "): ";
+  if (!list.length) return "Autohost list is empty.";
+  let out = "Autohost list (" + list.length + "): ";
   const parts = [];
   for (let i = 0; i < list.length; i++) {
     const next = parts.concat(list[i]).join(", ");
@@ -50,7 +51,7 @@ function show(list) {
 }
 
 export async function onRequestGet({ request, env }) {
-  if (!env.HOST_KV) return text("Backup list isn't set up (missing HOST_KV).", 500);
+  if (!env.HOST_KV) return text("Autohost list isn't set up (missing HOST_KV).", 500);
 
   const params = new URL(request.url).searchParams;
   if (!keyMatches(params.get("key") || "", env.CHAT_COMMAND_KEY)) {
@@ -70,11 +71,11 @@ export async function onRequestGet({ request, env }) {
   if (action === "clear") {
     list = [];
     await save();
-    return text("Backup list cleared.");
+    return text("Autohost list cleared.");
   }
 
   if (action === "add" || action === "remove") {
-    if (!names.length) return text("Usage: !backup " + action + " <channel> [channel ...]");
+    if (!names.length) return text("Usage: !autohost " + action + " <channel> [channel ...]");
     const valid = [];
     const invalid = [];
     for (const n of names) {
@@ -103,5 +104,5 @@ export async function onRequestGet({ request, env }) {
     return text(removed.length ? "Removed " + removed.join(", ") + ". " + show(list) : "Not on the list. " + show(list));
   }
 
-  return text("Usage: !backup add|remove <channel> | list | clear");
+  return text("Usage: !autohost add|remove <channel> | list | clear");
 }
