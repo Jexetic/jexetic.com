@@ -1,21 +1,20 @@
-// Chat-command endpoint for host mode. Built for chat bots that fetch a URL and
-// post the reply (Fossabot's $(customapi ...), Nightbot's $(urlfetch ...)).
+// Chat-command endpoint for !host. Built for chat bots that fetch a URL and post the reply
+// (Fossabot's $(customapi ...), Nightbot's $(urlfetch ...)).
 //
 //   GET /api/chat-host?key=<CHAT_COMMAND_KEY>&q=<what the viewer typed after !host>
 //
-//   q = "somestreamer"                 -> Twitch channel, host mode on
-//   q = "kick somestreamer"            -> Kick channel (also "kick:name" or a kick.com link)
-//   q = "youtube dQw4w9WgXcQ"          -> YouTube video or stream as the host
-//                                         (also "yt <id>", "youtube:<id>", or any youtube.com / youtu.be link)
-//   q = "youtube dQw4w9WgXcQ Some Streamer"  -> same, and "Some Streamer" is the channel name the pill shows
-//                                         ("Offline, hosting Some Streamer on YouTube", linked to the stream).
-//                                         Text after a Twitch or Kick channel is ignored. Max 60 chars.
-//   q = "off"                          -> host mode off (the target is remembered)
-//   q = "on"                           -> back on with the saved target
-//   q = "" / "status"                  -> report the current setting
+//   q = "somestreamer"            -> host a Twitch channel
+//   q = "kick somestreamer"       -> host a Kick channel (also "kick:name" or a kick.com link)
+//   q = "youtube dQw4w9WgXcQ"     -> host a YouTube stream (also "yt <id>", "youtube:<id>", or a youtube.com / youtu.be link)
+//   q = "off"                     -> clear the host AND the pill
+//   q = "" / "status"             -> report the current host and pill
 //
-// For the lowest-priority fallback video, use /api/chat-featured instead.
-// Needs: KV binding HOST_KV, secret CHAT_COMMAND_KEY.
+// Setting a Twitch or Kick host also sets the pill to "Jexetic is hosting <name> on Twitch" (or Kick).
+// A YouTube host sets no pill (the site can't tell what the stream is), and clears any old one;
+// use !pill to set one. Anything typed after the channel is ignored.
+//
+// The host only shows while you're offline: your own live stream always takes over the page.
+// Needs: KV binding HOST_KV, secret CHAT_COMMAND_KEY. Optional: DISPLAY_NAME (default "Jexetic").
 // Restrict the command to moderators in your bot; the key keeps the URL private.
 
 const text = (body, status = 200) =>
@@ -30,7 +29,6 @@ const NAME_RULES = {
   kick: /^[a-z0-9_-]{3,25}$/,
 };
 const YT_ID = /^[A-Za-z0-9_-]{11}$/;
-const MAX_NAME = 60;
 
 function keyMatches(given, expected) {
   if (!expected || given.length !== expected.length) return false;
@@ -47,27 +45,20 @@ function youtubeId(s) {
   return YT_ID.test(s) ? s : null; // video IDs are case-sensitive, never lowercase them
 }
 
-function cleanName(words) {
-  return words.join(" ").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
-}
-
-// Returns { platform, channel, name } or null. For YouTube, the words after the ID are the channel name.
+// Returns { platform, channel } or null.
 function parseTarget(raw) {
   const parts = raw.trim().split(/\s+/).filter(Boolean);
   const first = parts[0] || "";
 
   // YouTube needs a prefix or a link, since an 11-character ID could also be a Twitch name.
   let yt = null;
-  let used = 1;
   const ytPrefixed = first.match(/^(?:youtube|yt):(.+)$/i);
   if (ytPrefixed) yt = ytPrefixed[1];
-  else if (/^(youtube|yt)$/i.test(first) && parts[1]) {
-    yt = parts[1];
-    used = 2;
-  } else if (/(youtu\.be\/|youtube\.com\/)/i.test(first)) yt = first;
+  else if (/^(youtube|yt)$/i.test(first) && parts[1]) yt = parts[1];
+  else if (/(youtu\.be\/|youtube\.com\/)/i.test(first)) yt = first;
   if (yt !== null) {
     const id = youtubeId(yt);
-    return id ? { platform: "youtube", channel: id, name: cleanName(parts.slice(used)) } : null;
+    return id ? { platform: "youtube", channel: id } : null;
   }
 
   let platform = null;
@@ -89,11 +80,11 @@ function parseTarget(raw) {
 
   name = name.replace(/^@/, "").toLowerCase();
   platform = platform || "twitch";
-  return NAME_RULES[platform].test(name) ? { platform, channel: name, name: "" } : null;
+  return NAME_RULES[platform].test(name) ? { platform, channel: name } : null;
 }
 
 export async function onRequestGet({ request, env }) {
-  if (!env.HOST_KV) return text("Host mode isn't set up (missing HOST_KV).", 500);
+  if (!env.HOST_KV) return text("Host isn't set up (missing HOST_KV).", 500);
 
   const params = new URL(request.url).searchParams;
   if (!keyMatches(params.get("key") || "", env.CHAT_COMMAND_KEY)) {
@@ -102,45 +93,36 @@ export async function onRequestGet({ request, env }) {
 
   const q = (params.get("q") || "").trim();
   const word = q.toLowerCase();
-  const saved = (await env.HOST_KV.get("host", "json")) || {};
-  const state = {
-    platform: ["kick", "youtube"].includes(saved.platform) ? saved.platform : "twitch",
-    channel: saved.channel || null,
-    enabled: !!saved.enabled,
-    name: typeof saved.name === "string" ? saved.name : "",
-  };
-  const yt = () => state.platform === "youtube";
-  const describe = () => {
-    if (!yt()) return state.channel + " on " + LABEL[state.platform];
-    return state.name ? state.name + " on YouTube" : "YouTube stream " + state.channel;
-  };
-  const active = () => "Hosting " + describe() + " while offline.";
-  const save = () => env.HOST_KV.put("host", JSON.stringify(state));
+  const who = env.DISPLAY_NAME || "Jexetic";
 
   if (word === "" || word === "status") {
-    if (state.enabled) return text(active());
-    return text(state.channel ? "Host mode is off (last: " + describe() + ")." : "Host mode is off.");
+    const h = await env.HOST_KV.get("host", "json");
+    const p = await env.HOST_KV.get("pill", "json");
+    const hosting = h && h.channel && h.enabled !== false;
+    const hostText = hosting
+      ? "Host: " + (h.platform === "youtube" ? "a YouTube stream (" + h.channel + ")" : h.channel + " on " + (LABEL[h.platform] || "Twitch"))
+      : "No host set";
+    const pillText = p && p.text ? 'Pill: "' + p.text + '"' : "No pill set";
+    return text(hostText + ". " + pillText + ".");
   }
 
   if (word === "off" || word === "stop" || word === "clear") {
-    state.enabled = false;
-    await save();
-    return text("Host mode off.");
-  }
-
-  if (word === "on") {
-    if (!state.channel) return text("Nothing saved. Use: !host <channel>, !host kick <channel> or !host youtube <id>");
-    state.enabled = true;
-    await save();
-    return text(active());
+    await env.HOST_KV.delete("host");
+    await env.HOST_KV.delete("pill");
+    return text("Host and pill cleared.");
   }
 
   const target = parseTarget(q);
   if (!target) return text("That doesn't look like a valid channel name or YouTube video ID.");
-  state.platform = target.platform;
-  state.channel = target.channel;
-  state.name = target.name; // a new host replaces the old name ("" = pill says "a stream")
-  state.enabled = true;
-  await save();
-  return text("Now hosting " + describe() + " while offline.");
+
+  await env.HOST_KV.put("host", JSON.stringify({ platform: target.platform, channel: target.channel }));
+
+  if (target.platform === "youtube") {
+    await env.HOST_KV.delete("pill");
+    return text("Now hosting a YouTube stream (" + target.channel + ") with no pill. Set one with !pill <text>. Shows when you're offline.");
+  }
+
+  const pill = who + " is hosting " + target.channel + " on " + LABEL[target.platform];
+  await env.HOST_KV.put("pill", JSON.stringify({ text: pill }));
+  return text('Now hosting ' + target.channel + " on " + LABEL[target.platform] + '. Pill: "' + pill + '". Shows when you\'re offline.');
 }

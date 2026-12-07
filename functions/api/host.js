@@ -1,15 +1,15 @@
-// Host mode: show another Twitch or Kick channel, or a YouTube video/stream,
-// in the embed while you're offline.
+// Admin API for the saved host and pill (the chat commands do the same job through /api/chat-host and /api/chat-pill).
 //
-//   GET  /api/host   -> { "platform": "twitch"|"kick"|"youtube", "channel": string|null, "enabled": boolean, "name": string }  (public)
-//   POST /api/host   -> set platform, channel and/or enabled                                                   (needs token)
-//        Authorization: Bearer <ADMIN_TOKEN>
-//        Body (JSON): { "platform": "youtube", "channel": "dQw4w9WgXcQ", "name": "Some Streamer", "enabled": true }
-//        "name" (YouTube hosts only, max 60 chars) is the channel name shown in the pill. Setting a new
-//        channel without a name clears the old one. "name": "" clears it too.
-//        For YouTube, "channel" is the 11-character video ID (a watch/live/youtu.be link also works).
+//   GET  /api/host   -> { "host": { "platform", "channel" } | null, "pill": string | null }     (public)
+//   POST /api/host   (needs token)  Authorization: Bearer <ADMIN_TOKEN>, JSON body, any of:
+//        { "platform": "kick", "channel": "name" }   set the host and its default pill
+//                                                    ("Jexetic is hosting name on Kick"; YouTube clears the pill)
+//        { "pill": "Back soon!" }                    set only the pill ("" clears it)
+//        { "platform": "twitch", "channel": "name", "pill": "Custom text" }   both, with your own pill text
+//        { "off": true }                             clear the host and the pill
 //
-// Needs: KV binding HOST_KV, secret ADMIN_TOKEN.
+// "channel" for YouTube is the 11-character video ID (a watch / live / youtu.be link also works).
+// Needs: KV binding HOST_KV, secret ADMIN_TOKEN. Optional: DISPLAY_NAME (default "Jexetic").
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -29,11 +29,13 @@ function authorized(request, env) {
   return diff === 0;
 }
 
+const LABEL = { twitch: "Twitch", kick: "Kick" };
 const NAME_RULES = {
   twitch: /^[a-z0-9_]{3,25}$/,
   kick: /^[a-z0-9_-]{3,25}$/,
   youtube: /^[A-Za-z0-9_-]{11}$/, // video IDs are case-sensitive
 };
+const MAX_PILL = 120;
 
 function normalize(platform, value) {
   const v = String(value).trim();
@@ -44,16 +46,15 @@ function normalize(platform, value) {
   return v.replace(/^@/, "").toLowerCase();
 }
 
-const MAX_NAME = 60;
-const cleanName = (v) => String(v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+const cleanPill = (v) => String(v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_PILL);
 
 async function readState(env) {
   const h = await env.HOST_KV.get("host", "json");
+  const p = await env.HOST_KV.get("pill", "json");
+  const hosting = h && h.channel && h.enabled !== false;
   return {
-    platform: h && ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch",
-    channel: (h && h.channel) || null,
-    enabled: !!(h && h.enabled),
-    name: h && typeof h.name === "string" ? h.name : "",
+    host: hosting ? { platform: ["kick", "youtube"].includes(h.platform) ? h.platform : "twitch", channel: h.channel } : null,
+    pill: p && p.text ? p.text : null,
   };
 }
 
@@ -73,37 +74,40 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "Body must be JSON" }, 400);
   }
 
-  const state = await readState(env);
-
-  if (body.platform !== undefined) {
-    const platform = String(body.platform).trim().toLowerCase();
-    if (!NAME_RULES[platform]) {
-      return json({ error: 'platform must be "twitch", "kick" or "youtube"' }, 400);
-    }
-    state.platform = platform;
-  }
-  if (body.channel !== undefined) {
-    const channel = normalize(state.platform, body.channel);
-    if (!NAME_RULES[state.platform].test(channel)) {
-      return json({ error: "Invalid " + (state.platform === "youtube" ? "video ID" : "channel name") + " for " + state.platform }, 400);
-    }
-    state.channel = channel;
-  } else if (body.platform !== undefined && state.channel && !NAME_RULES[state.platform].test(state.channel)) {
-    return json({ error: "Saved channel isn't valid on " + state.platform + ", send a channel too" }, 400);
-  }
-  if (body.name !== undefined) {
-    state.name = cleanName(body.name);
-  } else if (body.channel !== undefined || body.platform !== undefined) {
-    state.name = ""; // new host, fresh name
-  }
-  if (state.platform !== "youtube") state.name = "";
-  if (body.enabled !== undefined) {
-    state.enabled = body.enabled === true;
-  }
-  if (state.enabled && !state.channel) {
-    return json({ error: "Set a channel before enabling host mode" }, 400);
+  if (body.off === true) {
+    await env.HOST_KV.delete("host");
+    await env.HOST_KV.delete("pill");
+    return json(await readState(env));
   }
 
-  await env.HOST_KV.put("host", JSON.stringify(state));
-  return json(state);
+  const setsHost = body.channel !== undefined || body.platform !== undefined;
+  let host = null;
+  if (setsHost) {
+    const platform = String(body.platform === undefined ? "twitch" : body.platform).trim().toLowerCase();
+    if (!NAME_RULES[platform]) return json({ error: 'platform must be "twitch", "kick" or "youtube"' }, 400);
+    if (body.channel === undefined) return json({ error: "channel is required with platform" }, 400);
+    const channel = normalize(platform, body.channel);
+    if (!NAME_RULES[platform].test(channel)) {
+      return json({ error: "Invalid " + (platform === "youtube" ? "video ID" : "channel name") + " for " + platform }, 400);
+    }
+    host = { platform, channel };
+  }
+
+  if (host) await env.HOST_KV.put("host", JSON.stringify(host));
+
+  if (body.pill !== undefined) {
+    const pill = cleanPill(body.pill);
+    if (pill) await env.HOST_KV.put("pill", JSON.stringify({ text: pill }));
+    else await env.HOST_KV.delete("pill");
+  } else if (host) {
+    // new host without an explicit pill: default pill for Twitch/Kick, none for YouTube
+    if (LABEL[host.platform]) {
+      const pill = (env.DISPLAY_NAME || "Jexetic") + " is hosting " + host.channel + " on " + LABEL[host.platform];
+      await env.HOST_KV.put("pill", JSON.stringify({ text: pill }));
+    } else {
+      await env.HOST_KV.delete("pill");
+    }
+  }
+
+  return json(await readState(env));
 }
