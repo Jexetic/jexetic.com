@@ -301,7 +301,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
     openEl(pillWrap);
   }
 
-  // d = { live: "twitch" | null, host: { platform, channel } | null, pill: string | null }
+  // d = { live: "twitch" | null, host: { platform, channel } | null, pill: string | null, pillUrl: string | null }
   // Your live stream overrides the saved host and pill; when it ends they come back.
   function apply(d) {
     liveNow = d.live === "twitch";
@@ -313,7 +313,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
     var h = d.host;
     if (h && h.channel) setEmbed(NAMES[h.platform] ? h.platform : "twitch", h.channel);
     else setEmbed(null);
-    setPill(d.pill, false, null);
+    setPill(d.pill, false, d.pillUrl || null);
   }
 
   if (wide.addEventListener) wide.addEventListener("change", renderChat);
@@ -351,12 +351,13 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
   var SAMPLE_VIDEO = "dQw4w9WgXcQ";
   var PREVIEWS = {
     live: { live: "twitch" },
-    host: { live: null, host: { platform: "twitch", channel: OWN.twitch }, pill: "Jexetic is hosting jexetic on Twitch" },
-    "host-kick": { live: null, host: { platform: "kick", channel: "samplestreamer" }, pill: "Jexetic is hosting samplestreamer on Kick" },
+    host: { live: null, host: { platform: "twitch", channel: OWN.twitch }, pill: "Jexetic is hosting jexetic on Twitch", pillUrl: "https://twitch.tv/jexetic" },
+    "host-kick": { live: null, host: { platform: "kick", channel: "samplestreamer" }, pill: "Jexetic is hosting samplestreamer on Kick", pillUrl: "https://kick.com/samplestreamer" },
     "host-youtube": { live: null, host: { platform: "youtube", channel: SAMPLE_VIDEO }, pill: null },
     "host-youtube-pill": { live: null, host: { platform: "youtube", channel: SAMPLE_VIDEO }, pill: "Watch this stream!" },
     "host-no-pill": { live: null, host: { platform: "twitch", channel: OWN.twitch }, pill: null },
     "pill-only": { live: null, host: null, pill: "Back in 10 minutes" },
+    "pill-link": { live: null, host: null, pill: "Back in 10 minutes", pillUrl: "https://example.com/" },
     none: { live: null, host: null, pill: null }
   };
   var preview = PREVIEWS[new URLSearchParams(location.search).get("preview")];

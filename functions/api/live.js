@@ -1,9 +1,9 @@
-// GET /api/live -> { "live": "twitch" | null, "host": { "platform", "channel" } | null, "pill": string | null }
+// GET /api/live -> { "live": "twitch" | null, "host": { "platform", "channel" } | null, "pill": string | null, "pillUrl": string | null }
 //
 //   live: "twitch" when your Twitch channel is live. Your stream (and its pill) always overrides the saved
 //         host and pill on the page, so while you're live the host and pill aren't even read.
-//   host, pill: the saved settings (HOST_KV keys "host" and "pill"), returned when you're offline.
-//               Either can be set without the other.
+//   host, pill, pillUrl: the saved settings (HOST_KV keys "host" and "pill"), returned when you're offline.
+//               Either can be set without the other; pillUrl is the optional link the whole pill opens.
 //
 // GET /api/live?own=1 -> { "live": "twitch" | null, "ok": boolean }
 //   Light version for open tabs that re-check periodically: only your own Twitch channel,
@@ -50,7 +50,8 @@ async function isLive(env) {
 async function readSaved(env) {
   let host = null;
   let pill = null;
-  if (!env.HOST_KV) return { host, pill, ok: true };
+  let pillUrl = null;
+  if (!env.HOST_KV) return { host, pill, pillUrl, ok: true };
   try {
     const h = await env.HOST_KV.get("host", "json");
     if (h && h.channel && h.enabled !== false) {
@@ -60,11 +61,15 @@ async function readSaved(env) {
       };
     }
     const p = await env.HOST_KV.get("pill", "json");
-    if (p && typeof p.text === "string" && p.text) pill = p.text;
+    if (p && typeof p.text === "string" && p.text) {
+      pill = p.text;
+      // only ever hand the page an http(s) link
+      if (typeof p.url === "string" && p.url.length <= 300 && /^https?:\/\//i.test(p.url)) pillUrl = p.url;
+    }
   } catch (e) {
-    return { host: null, pill: null, ok: false };
+    return { host: null, pill: null, pillUrl: null, ok: false };
   }
-  return { host, pill, ok: true };
+  return { host, pill, pillUrl, ok: true };
 }
 
 export async function onRequestGet({ env, request }) {
@@ -92,9 +97,9 @@ export async function onRequestGet({ env, request }) {
   // Light mode for periodic re-checks from open tabs: one Twitch lookup, nothing else.
   if (ownOnly) return reply({ live: live ? "twitch" : null, ok: healthy });
 
-  if (live) return reply({ live: "twitch", host: null, pill: null });
+  if (live) return reply({ live: "twitch", host: null, pill: null, pillUrl: null });
 
   const saved = await readSaved(env);
   if (!saved.ok) healthy = false;
-  return reply({ live: null, host: saved.host, pill: saved.pill });
+  return reply({ live: null, host: saved.host, pill: saved.pill, pillUrl: saved.pillUrl });
 }

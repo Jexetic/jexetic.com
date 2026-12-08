@@ -9,9 +9,10 @@
 //   q = "off"                     -> clear the host AND the pill
 //   q = "" / "status"             -> report the current host and pill
 //
-// Setting a Twitch or Kick host also sets the pill to "Jexetic is hosting <name> on Twitch" (or Kick).
-// A YouTube host sets no pill (the site can't tell what the stream is), and clears any old one;
-// use !pill to set one. Anything typed after the channel is ignored.
+// Setting a Twitch or Kick host also sets the pill to "Jexetic is hosting <name> on Twitch" (or Kick),
+// and the pill links to that channel's page. A YouTube host sets no pill (the site can't tell what the
+// stream is) and clears any old one; use !pill to set one, e.g. !pill Watch live | youtube.com/watch?v=...
+// Anything typed after the channel is ignored.
 //
 // The host only shows while you're offline: your own live stream always takes over the page.
 // Needs: KV binding HOST_KV, secret CHAT_COMMAND_KEY. Optional: DISPLAY_NAME (default "Jexetic").
@@ -24,6 +25,7 @@ const text = (body, status = 200) =>
   });
 
 const LABEL = { twitch: "Twitch", kick: "Kick" };
+const PAGE = { twitch: "https://twitch.tv/", kick: "https://kick.com/" };
 const NAME_RULES = {
   twitch: /^[a-z0-9_]{3,25}$/,
   kick: /^[a-z0-9_-]{3,25}$/,
@@ -102,7 +104,7 @@ export async function onRequestGet({ request, env }) {
     const hostText = hosting
       ? "Host: " + (h.platform === "youtube" ? "a YouTube stream (" + h.channel + ")" : h.channel + " on " + (LABEL[h.platform] || "Twitch"))
       : "No host set";
-    const pillText = p && p.text ? 'Pill: "' + p.text + '"' : "No pill set";
+    const pillText = p && p.text ? 'Pill: "' + p.text + '"' + (p.url ? " (links to " + p.url + ")" : "") : "No pill set";
     return text(hostText + ". " + pillText + ".");
   }
 
@@ -123,6 +125,7 @@ export async function onRequestGet({ request, env }) {
   }
 
   const pill = who + " is hosting " + target.channel + " on " + LABEL[target.platform];
-  await env.HOST_KV.put("pill", JSON.stringify({ text: pill }));
-  return text('Now hosting ' + target.channel + " on " + LABEL[target.platform] + '. Pill: "' + pill + '". Shows when you\'re offline.');
+  const url = PAGE[target.platform] + target.channel;
+  await env.HOST_KV.put("pill", JSON.stringify({ text: pill, url }));
+  return text("Now hosting " + target.channel + " on " + LABEL[target.platform] + '. Pill: "' + pill + '" (links to ' + url + "). Shows when you're offline.");
 }
