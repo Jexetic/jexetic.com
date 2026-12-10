@@ -85,25 +85,54 @@ h1 {
 .live { --cap: max(480px, calc((100vh - 450px) * 16 / 9)); }
 @supports (height: 100svh) { .live { --cap: max(480px, calc((100svh - 450px) * 16 / 9)); } }
 .mode {
+  --fill-a: rgba(125, 211, 252, 0.22); --fill-b: rgba(129, 140, 248, 0.13);
+  --edge: rgba(165, 227, 255, 0.4); --edge-hover: rgba(190, 235, 255, 0.85);
+  --glint: rgba(228, 246, 255, 0.95);
+  --glow: rgba(96, 165, 250, 0.7); --glow-hover: rgba(96, 165, 250, 1);
+  position: relative;
   display: inline-block; max-width: 100%; margin: 0; padding: 8px 18px;
-  /* same frosted-glass feel as the buttons, with a light-blue wash that fades toward the page's indigo glow */
-  background: linear-gradient(135deg, rgba(125, 211, 252, 0.22), rgba(129, 140, 248, 0.13));
-  border: 1px solid rgba(165, 227, 255, 0.4); border-radius: 999px;
+  /* frosted glass like the buttons: a light-blue wash that fades toward the page's indigo glow.
+     The gradient runs A, B, A at twice the pill's size, so sliding it on hover flips the colors. */
+  background: linear-gradient(135deg, var(--fill-a), var(--fill-b), var(--fill-a)) 0% 0% / 200% 200%;
+  border: 1px solid var(--edge); border-radius: 999px;
   color: #e6f6ff; font-size: .9rem; font-weight: 700; line-height: 1.35;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 10px 28px -14px rgba(96, 165, 250, 0.7);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 10px 28px -14px var(--glow);
   overflow-wrap: anywhere;
   text-decoration: none;
+  transition: background-position .6s cubic-bezier(.2, .7, .2, 1), border-color .4s ease, box-shadow .4s ease;
 }
+/* Idle: a faint glint slides along the border every few seconds (the ring is masked to the 1px border only) */
+.mode::after {
+  content: ""; position: absolute; inset: -1px; padding: 1px; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(105deg, transparent 42%, var(--glint) 50%, transparent 58%) 100% 0 / 300% 100% no-repeat;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: .55; transition: opacity .4s ease;
+  animation: glint 8s ease-in-out infinite;
+}
+@keyframes glint {
+  0%, 8%    { background-position: 100% 0; }
+  48%, 100% { background-position: 0% 0; }
+}
+/* Hover (linked pills only): the fill flips, the border and glow brighten, the glint gets stronger. Nothing moves or resizes. */
+.mode[href]:hover, .mode[href]:focus-visible {
+  background-position: 100% 100%;
+  border-color: var(--edge-hover);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 30px -12px var(--glow-hover);
+}
+.mode[href]:hover::after, .mode[href]:focus-visible::after { opacity: 1; }
 .mode[href]:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 4px; }
 /* Only your own live stream gets this look; every saved pill uses the light-blue one above */
 .mode.is-live {
   --dot: #a56bff; --pulse: rgba(165, 107, 255, 0.6);
+  --fill-a: rgba(145, 70, 255, 0.26); --fill-b: rgba(99, 102, 241, 0.14);
+  --edge: rgba(190, 160, 255, 0.42); --edge-hover: rgba(214, 192, 255, 0.9);
+  --glint: rgba(236, 224, 255, 0.95);
+  --glow: rgba(145, 70, 255, 0.8); --glow-hover: rgba(145, 70, 255, 1);
   display: inline-flex; align-items: center; gap: 10px;
-  /* same glass treatment as the light-blue pill, in purple */
-  background: linear-gradient(135deg, rgba(145, 70, 255, 0.26), rgba(99, 102, 241, 0.14));
-  border: 1px solid rgba(190, 160, 255, 0.42);
   color: #f6f1ff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 10px 28px -14px rgba(145, 70, 255, 0.8);
 }
 .mode.is-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); flex: none; animation: pulse 2s ease-out infinite; }
 @keyframes pulse {
@@ -169,6 +198,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: .8rem; animation: ris
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .mode::after { display: none; }
 }
 </style>
 </head>
