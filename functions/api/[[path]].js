@@ -1,6 +1,6 @@
 // Catch-all for /api/ paths that don't exist. Without it, Cloudflare Pages falls back to
 // index.html, so a chat bot calling an old or mistyped endpoint would paste page HTML into chat.
-// The real endpoints (live, host, chat-host, chat-pill) are more specific routes and always win.
+// The real endpoints (live, host, chat-host, chat-pill, chat-link, discord) are more specific routes and always win.
 //
 // Replies in plain text (like the chat endpoints) with status 404, for any method.
 
