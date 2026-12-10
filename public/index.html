@@ -35,36 +35,36 @@ body {
 
 /* Slow-drifting brand-colored glow behind everything.
    Two layers drift on different, out-of-sync loops so the blobs slide past each other.
-   Only transform is animated, so it stays on the compositor (no repaints). */
+   Only transform and opacity are animated, so it stays on the compositor (no repaints). */
 body::before, body::after {
   content: "";
   position: fixed;
   inset: -20%;
   z-index: -1;
   pointer-events: none;
-  will-change: transform;
+  will-change: transform, opacity;
 }
 body::before {
   background:
     radial-gradient(40% 35% at 20% 22%, rgba(59, 130, 246, 0.26), transparent 70%),
     radial-gradient(42% 36% at 72% 82%, rgba(37, 99, 235, 0.24), transparent 70%);
-  animation: drift-a 34s ease-in-out infinite alternate;
+  animation: drift-a 24s ease-in-out infinite alternate;
 }
 body::after {
   background:
     radial-gradient(34% 30% at 82% 18%, rgba(56, 189, 248, 0.11), transparent 70%),
     radial-gradient(30% 30% at 22% 86%, rgba(14, 165, 233, 0.12), transparent 70%);
-  animation: drift-b 47s ease-in-out -12s infinite alternate;
+  animation: drift-b 31s ease-in-out -9s infinite alternate;
 }
 @keyframes drift-a {
-  0%   { transform: translate3d(-3%, -2%, 0) rotate(0deg) scale(1); }
-  50%  { transform: translate3d(2%, -3%, 0) rotate(3deg) scale(1.06); }
-  100% { transform: translate3d(3%, 3%, 0) rotate(-2deg) scale(1.1); }
+  0%   { transform: translate3d(-6%, -4%, 0) rotate(0deg) scale(1); }
+  50%  { transform: translate3d(4%, -5%, 0) rotate(6deg) scale(1.1); }
+  100% { transform: translate3d(5%, 5%, 0) rotate(-4deg) scale(1.16); }
 }
 @keyframes drift-b {
-  0%   { transform: translate3d(3%, 2%, 0) rotate(0deg) scale(1.08); }
-  50%  { transform: translate3d(-3%, 3%, 0) rotate(-4deg) scale(1); }
-  100% { transform: translate3d(-2%, -3%, 0) rotate(2deg) scale(1.05); }
+  0%   { transform: translate3d(6%, 4%, 0) rotate(0deg) scale(1.14); opacity: 1; }
+  50%  { transform: translate3d(-5%, 5%, 0) rotate(-7deg) scale(1); opacity: .65; }
+  100% { transform: translate3d(-4%, -5%, 0) rotate(4deg) scale(1.08); opacity: 1; }
 }
 @keyframes rise {
   from { opacity: 0; translate: 0 14px; }
